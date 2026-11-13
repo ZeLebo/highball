@@ -2323,7 +2323,8 @@ final class AppState {
             case .steam:
                 return macSteamGames.first { $0.appid == item.steamAppID }.map(SteamLibrary.installRecordIsReady) ?? false
             case .epic:
-                return item.epicAppName.map { epicStore.installRecordMatches($0, path: folder.path, mac: true) } ?? false
+                guard let appName = item.epicAppName, let path = epicMacInstalls[appName] else { return false }
+                return epicStore.installRecordMatches(appName, path: path, mac: true)
             case .gog:
                 guard let game = item.gogID.flatMap({ gogMacInstalled[$0] }) else { return false }
                 return GOGStore.macInstalledGame(in: game.folder)?.id == game.id
@@ -2365,8 +2366,16 @@ final class AppState {
     private func resolvePlayLink(_ request: PlayLink.Request) {
         // A covered pin can still be launched through an older shortcut.
         if let item = playLinkItem(request) {
-            dispatchPlayLink(request, item: item)
-            return
+            if playLinkInstallIsPresent(item) {
+                dispatchPlayLink(request, item: item)
+                return
+            }
+            // Epic's old install records may still be in memory while its catalog reloads.
+            if item.source != .epic || !epicFetchInFlight {
+                deferredPlayLink = nil
+                fail(HighballError.failed(L("That game is not installed in this Highball's library.")))
+                return
+            }
         }
         // Not there yet. Epic's owned list arrives after refresh() on a cold launch; wait for the
         // next rebuildLibrary. Give up after 20 s so a bad link does not linger forever.
