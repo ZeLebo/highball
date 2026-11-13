@@ -7,7 +7,7 @@ Use the isolated Highball build, the `Games` environment and DXMT. Record the bu
 | Title | Launch and identity | Window and graphics |
 | --- | --- | --- |
 | Buckshot Roulette (`2835570`) | Highball Play reused the running Steam client. The game had its own name and icon in Dock and Vorssaint. | Windowed mode could move to a separate desktop and capture a window screenshot. Flickering squares remain in Vulkan Forward+. |
-| Bloody Hell (`2056220`) | Highball sent `steam -applaunch 2056220`, but the tester did not get a usable window from Highball. Launch from Windows Steam worked; Dock and Vorssaint showed the game identity. | Windowed mode showed a macOS frame. The green fullscreen button was absent, moving the window in Mission Control failed, and the game did not close via the window controls. |
+| Bloody Hell (`2056220`) | Play from Highball worked; Dock and Vorssaint showed the game identity. | In the original run, the window had no green button and AeroSpace classified it as a dialog. With **macOS window with free cursor** in Windowed mode, AeroSpace classified it as a window. The tester confirmed free cursor, macOS fullscreen and return, minimize and close. |
 | Windows Steam | The client opened with DXMT. On WineD3D it showed a black window and logged three GPU process crashes. Dock still showed `wine` and the menu bar showed `steamwebhelper`. | AeroSpace classified the patched main window as a standard window. Retest capture of the Steam window with DXMT. |
 
 ## Next test pass
