@@ -61,6 +61,35 @@ final class SteamOwnedLibraryTests: XCTestCase {
         App(appid: 228980, name: "Steamworks Common Redistributables", type: "Config"),
     ]
 
+    func testNativeSteamSeparatesWindowsAndMacBuilds() throws {
+        let data = appinfo([
+            App(appid: 1, name: "Windows Game", type: "Game", oslist: "windows,macos",
+                launch: [("windows", "64"), ("macos", "64")], executables: ["game.exe", "Game.app"]),
+            App(appid: 2, name: "Mac Game", type: "Game", oslist: "windows,macos",
+                launch: [("windows", "64"), ("macos", "64")], executables: ["game.exe", "Game.app"])
+        ])
+        let root = try steamRoot(owned: [1, 2], appinfo: data)
+        for id in [1, 2] {
+            let dir = root.appending(path: "steamapps/common/Game\(id)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let manifest = "\"AppState\" { \"appid\" \"\(id)\" \"name\" \"Game\(id)\" \"installdir\" \"Game\(id)\" \"StateFlags\" \"4\" \"LauncherPath\" \"/Steam.app/steam_osx\" }"
+            try manifest.write(to: root.appending(path: "steamapps/appmanifest_\(id).acf"), atomically: true, encoding: .utf8)
+            if id == 1 { try SyntheticPE.make(exportName: "game.exe").write(to: dir.appending(path: "game.exe")) }
+            else { try FileManager.default.createDirectory(at: dir.appending(path: "Game.app"), withIntermediateDirectories: true) }
+        }
+        XCTAssertEqual(NativeSteam.windowsGames(root: root).map(\.appid), [1])
+        XCTAssertEqual(MacSteam.installedGames(root: root).map(\.appid), [2])
+        var settings = BottleSettings(name: "Steam", engineID: "test")
+        settings.nativeSteam = NativeSteam(id: "test-id", steamRoot: root.path, steamApp: "/Steam.app")
+        let bottle = Bottle(url: root, settings: settings)
+        XCTAssertEqual(SteamLibrary.games(in: bottle).map(\.appid), [1])
+        XCTAssertEqual(SteamLibrary.steamRoot(of: bottle)?.path, root.path)
+        XCTAssertThrowsError(try bottle.requireWineControl())
+        let decoded = try JSONDecoder.highball.decode(BottleSettings.self, from: JSONEncoder.highball.encode(settings))
+        XCTAssertEqual(decoded.nativeSteam, settings.nativeSteam)
+        XCTAssertEqual(settings.nativeSteam?.url(action: "run", appid: 1).absoluteString, "steam://run/1")
+    }
+
     // MARK: appinfo.vdf
 
     func testReadsV29() throws {

@@ -208,6 +208,7 @@ public struct BottleStore: Sendable {
     /// keyboard mapping. Repair, an engine switch and the CLI's repair all go through here;
     /// bottle creation keeps its own sequence because it also discards a half-built bottle.
     public static func refreshPrefix(runner: WineRunner, bottle: Bottle) async throws {
+        try bottle.requireWineControl()
         let r = try await runner.wineboot()
         guard r.exitStatus == 0 else {
             throw HighballError.processFailed(command: "wineboot -u", status: r.exitStatus, output: "see \(r.log.path)")
@@ -279,6 +280,7 @@ public struct BottleStore: Sendable {
     /// the bottle's wineserver first so the registry files on disk are flushed and consistent.
     public func duplicate(_ name: String, as newName: String? = nil) throws -> Bottle {
         let source = try get(name)
+        try source.requireWineControl()
         var target = newName ?? "\(name) copy"
         if newName == nil {
             var i = 2
@@ -311,6 +313,7 @@ public struct BottleStore: Sendable {
         // rule list() reconciles names to — and a bottle whose settings file is unreadable is
         // precisely the one that most needs deleting.
         let url = try Self.bottleURL(name, in: paths)
+        if let bottle = try? Bottle.load(url) { try bottle.requireWineControl() }
         var st = stat()
         guard lstat(url.path, &st) == 0 else { throw HighballError.missing("bottle '\(name)'") }
         return try discard(url, name: name)
@@ -436,7 +439,10 @@ public struct BottleStore: Sendable {
         }
     }
 
-    public func update(_ bottle: Bottle) throws { try bottle.save() }
+    public func update(_ bottle: Bottle) throws {
+        try bottle.requireWineControl()
+        try bottle.save()
+    }
 }
 
 /// A directory under `bottles/` that isn't a loadable bottle. Surfaced so the user can act on

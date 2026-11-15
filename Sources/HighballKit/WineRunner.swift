@@ -172,6 +172,7 @@ public struct WineRunner: Sendable {
         workingDirectory: URL? = nil,
         restoreMscoreeFirst: Bool = true,
         headerNote: String? = nil,
+        identityLoader: URL? = nil,
         onOutput: (@Sendable (String) -> Void)? = nil
     ) async throws -> LaunchResult {
         try paths.ensure()
@@ -217,8 +218,8 @@ public struct WineRunner: Sendable {
         logHandle.write(Data(header.utf8))
 
         let process = Process()
-        process.executableURL = engine.wineBinary
-        process.arguments = args
+        process.executableURL = try identityLoader == nil ? engine.wineBinary : PinGameIdentity.launcher()
+        process.arguments = identityLoader.map { [$0.path] + args } ?? args
         let inherited = ProcessInfo.processInfo.environment.filter {
             !$0.key.hasPrefix("LSFGM_") && $0.key != "DISABLE_LSFGM"
         }
@@ -328,7 +329,8 @@ public struct WineRunner: Sendable {
     /// `program` replaces the executable's Mac path on Wine's command line (a Windows path through
     /// a link the Mac does not see), while `executable` still names the log and the checks.
     @discardableResult
-    public func start(_ executable: URL, arguments: [String] = [], renderer: Renderer? = nil, extraEnvironment: [String: String] = [:], workingDirectory: URL? = nil, headerNote: String? = nil, program: String? = nil, onOutput: (@Sendable (String) -> Void)? = nil) async throws -> LaunchResult {
+    public func start(_ executable: URL, arguments: [String] = [], renderer: Renderer? = nil, extraEnvironment: [String: String] = [:], workingDirectory: URL? = nil, headerNote: String? = nil, program: String? = nil, identityLoader: URL? = nil, onOutput: (@Sendable (String) -> Void)? = nil) async throws -> LaunchResult {
+        try bottle.requireWineControl()
         // First, while no server holds the hive: the syncs below start the environment's server.
         let linkedSteamView = (try? SteamRegistryView.repair(prefix: bottle.url)) == true
         let prefixVersion = Self.prefixWindowsVersion(prefix: bottle.url)
@@ -375,7 +377,7 @@ public struct WineRunner: Sendable {
             onOutput?("note: \(rebooted)")
             note = [note, rebooted].compactMap { $0 }.joined(separator: "; ")
         }
-        return try await run([program ?? executable.path] + arguments, renderer: renderer, extraEnvironment: extraEnvironment, label: executable.lastPathComponent, workingDirectory: workingDirectory, headerNote: note, onOutput: onOutput)
+        return try await run([program ?? executable.path] + arguments, renderer: renderer, extraEnvironment: extraEnvironment, label: executable.lastPathComponent, workingDirectory: workingDirectory, headerNote: note, identityLoader: identityLoader, onOutput: onOutput)
     }
 
     /// Restarts the environment's Wine server before a program launch when the server, and so
@@ -424,6 +426,7 @@ public struct WineRunner: Sendable {
         guard FileManager.default.fileExists(atPath: exe.path) else {
             throw HighballError.invalid("\(pin.name) points at \(pin.path), which isn't there. If this was added by an older Highball, remove it and drag the program in again.")
         }
+        let identityLoader = try PinGameIdentity.prepare(pin: pin, bottle: bottle, engine: engine)
         let env = pin.environment.merging(extraEnvironment) { $1 }
         // A pin's own mode is a preference recorded by a recipe or a person, not a demand: when
         // this engine cannot run it, the environment's mode applies (and degrades in turn if it
@@ -438,7 +441,7 @@ public struct WineRunner: Sendable {
         let throughLink = exe.path != named.path
         return try await start(exe, arguments: pin.arguments, renderer: renderer, extraEnvironment: env,
                                workingDirectory: exe.deletingLastPathComponent(),
-                               program: throughLink ? WineReparsePoint.windowsPath(for: named, driveC: bottle.driveC) : nil, onOutput: onOutput)
+                               program: throughLink ? WineReparsePoint.windowsPath(for: named, driveC: bottle.driveC) : nil, identityLoader: identityLoader, onOutput: onOutput)
     }
 
     /// Steam's first self-update sometimes dies at a known Wine WoW64 spot and resumes cleanly
@@ -528,6 +531,7 @@ public struct WineRunner: Sendable {
     }
 
     public func wineboot(force: Bool = false) async throws -> LaunchResult {
+        try bottle.requireWineControl()
         let aside = try Self.setAsideForeignMscoree(engine: engine, bottle: bottle)
         defer { if aside { Self.restoreMscoree(bottle: bottle) } }
         return try await run(["wineboot", force ? "-fu" : "-u"], renderer: .wined3d, label: "wineboot",

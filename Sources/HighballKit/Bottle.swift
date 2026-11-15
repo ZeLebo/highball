@@ -267,6 +267,8 @@ public struct Pin: Codable, Sendable, Identifiable, Hashable {
     public var arguments: [String] = []
     public var environment: [String: String] = [:]
     public var renderer: Renderer? = nil
+    public var artworkTall: URL? = nil
+    public var artworkWide: URL? = nil
 
     public init(name: String, path: String, arguments: [String] = [], environment: [String: String] = [:], renderer: Renderer? = nil) {
         self.name = name; self.path = path; self.arguments = arguments; self.environment = environment; self.renderer = renderer
@@ -321,7 +323,7 @@ public struct Pin: Codable, Sendable, Identifiable, Hashable {
         return url.path
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, path, arguments, environment, renderer }
+    enum CodingKeys: String, CodingKey { case id, name, path, arguments, environment, renderer, artworkTall, artworkWide }
 
     /// Lenient decode: hand-written recipe pins may omit id/arguments/environment.
     /// (The synthesized decoder treats defaulted non-optionals as required keys.)
@@ -333,6 +335,8 @@ public struct Pin: Codable, Sendable, Identifiable, Hashable {
         arguments = try c.decodeIfPresent([String].self, forKey: .arguments) ?? []
         environment = try c.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
         renderer = try c.decodeIfPresent(Renderer.self, forKey: .renderer)
+        artworkTall = try c.decodeIfPresent(URL.self, forKey: .artworkTall)
+        artworkWide = try c.decodeIfPresent(URL.self, forKey: .artworkWide)
     }
 }
 
@@ -386,6 +390,7 @@ public struct BottleSettings: Codable, Sendable {
     public internal(set) var needsSave = false
     public var name: String
     public var engineID: String
+    public var nativeSteam: NativeSteam? = nil
     public var renderer: Renderer = .dxmt
     /// True once the user explicitly chose a renderer (settings picker, CLI set/create flag).
     /// Recipes then keep their hands off it: a launcher recipe silently replacing an explicit
@@ -478,7 +483,7 @@ public struct BottleSettings: Codable, Sendable {
     public var recipes: [String] = []
     public var created: Date = Date()
 
-    enum CodingKeys: String, CodingKey { case formatVersion, name, engineID, renderer, rendererExplicit, windowsVersion, sync, metalHUD, advertiseAVX, dxvkAsync, dlssEnabled, fpsCap, frameGen, frameGenAdaptive, frameGenFlowScale, frameGenPerformance, frameGenForceVsync, commandIsControl, commandIsControlSynced, dpiScale, retinaAt100, dllOverrides, dxvkAppConfig, dllOverridesSynced, engineAppDefaultsSynced, keepFilesInside, externalDrives, environment, gameEnvironment, pins, recipes, created }
+    enum CodingKeys: String, CodingKey { case formatVersion, name, engineID, nativeSteam, renderer, rendererExplicit, windowsVersion, sync, metalHUD, advertiseAVX, dxvkAsync, dlssEnabled, fpsCap, frameGen, frameGenAdaptive, frameGenFlowScale, frameGenPerformance, frameGenForceVsync, commandIsControl, commandIsControlSynced, dpiScale, retinaAt100, dllOverrides, dxvkAppConfig, dllOverridesSynced, engineAppDefaultsSynced, keepFilesInside, externalDrives, environment, gameEnvironment, pins, recipes, created }
 
     /// The variables `gameID`'s recipe scoped to it; empty for a game without any, or with no id.
     public func environment(forGame gameID: String?) -> [String: String] {
@@ -503,6 +508,7 @@ public struct BottleSettings: Codable, Sendable {
         formatVersion = try c.decodeIfPresent(Int.self, forKey: .formatVersion) ?? 1
         name = try c.decode(String.self, forKey: .name)
         engineID = try c.decode(String.self, forKey: .engineID)
+        nativeSteam = try c.decodeIfPresent(NativeSteam.self, forKey: .nativeSteam)
         renderer = try c.decodeIfPresent(Renderer.self, forKey: .renderer) ?? .dxmt
         rendererExplicit = try c.decodeIfPresent(Bool.self, forKey: .rendererExplicit) ?? false
         dxvkAppConfig = try c.decodeIfPresent([String: [String: String]].self, forKey: .dxvkAppConfig) ?? [:]
@@ -750,7 +756,14 @@ public struct Bottle: Sendable {
         }.max { a, b in a.path.count < b.path.count }
     }
 
+    public func requireWineControl() throws {
+        guard settings.nativeSteam == nil else {
+            throw HighballError.invalid("This shared environment is managed by Steam and NotProton. Change compatibility settings in Steam.")
+        }
+    }
+
     public func environment(engine: InstalledEngine, renderer: Renderer? = nil, extra: [String: String] = [:]) throws -> [String: String] {
+        try requireWineControl()
         let effective = try effectiveRenderer(requested: renderer, engine: engine).renderer
         var env = engine.baseEnvironment()
         env["WINEPREFIX"] = url.path

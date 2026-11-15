@@ -34,9 +34,14 @@ PY
 # 2026-10-01). App resources go through Bundle.main, from the files this script copies.
 if grep -rq "Bundle\.module" Sources/HighballApp; then echo "error: Sources/HighballApp reads Bundle.module; use Bundle.main and copy the file here" >&2; exit 1; fi
 swift build -c "$CONFIG" --product HighballApp
+swift build -c "$CONFIG" --product highball
+swift build -c "$CONFIG" --product highball-game-launcher
 APP=dist/Highball.app
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp ".build/$CONFIG/HighballApp" "$APP/Contents/MacOS/Highball"
+mkdir -p "$APP/Contents/Helpers"
+cp ".build/$CONFIG/highball" "$APP/Contents/Helpers/highball"
+cp ".build/$CONFIG/highball-game-launcher" "$APP/Contents/Helpers/highball-game-launcher"
 
 # Sparkle framework (SwiftPM artifact) — embedded, rpath is baked into the binary.
 SPARKLE_FW=$(ls -d .build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-*/Sparkle.framework | head -1)
@@ -250,6 +255,8 @@ if [ -n "$IDENTITY" ]; then
   codesign --force --options runtime --timestamp -s "$IDENTITY" "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate"
   codesign --force --options runtime --timestamp -s "$IDENTITY" "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app"
   codesign --force --options runtime --timestamp -s "$IDENTITY" "$APP/Contents/Frameworks/Sparkle.framework"
+  codesign --force --options runtime --timestamp -s "$IDENTITY" "$APP/Contents/Helpers/highball"
+  codesign --force --options runtime --timestamp -s "$IDENTITY" "$APP/Contents/Helpers/highball-game-launcher"
   # Bundled command-line tools are Mach-O executables too: notarization rejects them unsigned
   # (cabextract, 2026-09-14: "not signed with a valid Developer ID", no hardened runtime).
   for tool in "$APP"/Contents/Resources/tools/*; do

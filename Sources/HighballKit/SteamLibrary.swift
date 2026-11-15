@@ -62,7 +62,7 @@ public struct SteamGame: Identifiable, Sendable, Hashable {
 public enum SteamLibrary {
     /// Path of the Windows Steam install inside a bottle, if present.
     public static func steamRoot(of bottle: Bottle) -> URL? {
-        steamRoot(driveC: bottle.driveC)
+        bottle.settings.nativeSteam?.root ?? steamRoot(driveC: bottle.driveC)
     }
 
     /// Path of the Windows Steam install under a `drive_c` we only have the path of.
@@ -74,6 +74,7 @@ public enum SteamLibrary {
     /// All games known to the bottle's Steam library folders: the one inside the environment and
     /// every folder Steam's library list adds to it.
     public static func games(in bottle: Bottle) -> [SteamGame] {
+        if let native = bottle.settings.nativeSteam { return NativeSteam.windowsGames(root: native.root) }
         guard let root = steamRoot(of: bottle) else { return [] }
         return games(steamRoot: root, bottleURL: bottle.url)
     }
@@ -122,6 +123,7 @@ public enum SteamLibrary {
     /// them, since an install into a second library folder (an external drive) used to reach
     /// the game's page only with the next full refresh (highball#286).
     public static func steamappsDirectories(of bottle: Bottle) -> [URL] {
+        if let native = bottle.settings.nativeSteam { return MacSteam.steamappsDirectories(root: native.root) }
         guard let root = steamRoot(of: bottle) else { return [] }
         return steamappsDirectories(steamRoot: root, bottleURL: bottle.url)
     }
@@ -355,7 +357,11 @@ public struct GameDB: Sendable {
     public func entry(for item: LibraryItem) -> GameDBEntry? {
         if let appid = item.steamAppID ?? item.gogSteamAppID, let e = byAppID[appid] { return e }
         if let name = item.epicAppName, let e = byEpicAppName[name] { return e }
-        let normalized = Self.normalizedTitle(item.title)
+        return entry(titled: item.title)
+    }
+
+    func entry(titled title: String) -> GameDBEntry? {
+        let normalized = Self.normalizedTitle(title)
         if let e = byTitle[normalized] { return e }
         return byCompactTitle[normalized.replacingOccurrences(of: " ", with: "")]
     }

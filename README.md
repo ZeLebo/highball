@@ -26,7 +26,41 @@ provenance on every claim. It's a standalone dataset any tool can build on
 [gethighball.com/database](https://gethighball.com/database/)),
 so you can check whether your game runs before downloading a byte.
 
-## Download
+## Changes in this fork
+
+This fork combines the macOS window and game identity work with native Steam integration and the helpers used by [HighHydra](https://github.com/ZeLebo/highhydra). The upstream download links below install upstream Highball, which does not include this complete set of changes.
+
+- **macOS windows:** per-game Game default, macOS window, and macOS window with free cursor modes. Compatible Wine engines can expose a standard AppKit frame and system fullscreen; ordinary Wine behavior remains the default.
+- **Game identity:** Windows Steam games and pinned EXEs can use their own macOS bundle, name, executable icon and audio identity. A bundled launcher gives non-Steam programs their own process responsibility.
+- **Native Steam library:** a shared NotProton bottle can expose Windows games installed by Steam for Mac. Highball sends Play to that Steam client; it keeps native Mac builds separate and protects the Steam-managed bottle from ordinary Wine repair, engine changes and deletion.
+- **Standalone programs:** pins retain supplied artwork, can match catalogue artwork by title, and otherwise show the executable icon. The app and bundled CLI share helper and winetricks resource discovery.
+- **Launcher work:** fewer repeated process scans and library refreshes, selectable shortcut destinations, and local-save copying from game settings.
+
+### Runtime and build
+
+The window and identity features require a compatible **x86_64 Wine engine** whose manifest declares `nativeGameWindow` and `nativeGameIdentity`. The Wine source patches and build notes are in [experiments/native-macos](experiments/native-macos/README.md). The local acceptance build used Wine 11 from the CrossOver 26.3 tree with both patches. This repository does not bundle the engine or D3DMetal.
+
+After changing a game's Window mode, restart the game and select its own windowed mode. Native macOS fullscreen and the game's exclusive fullscreen are separate behaviors.
+
+Build on macOS with Xcode selected:
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift build
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer Scripts/make-app.sh debug
+```
+
+The app bundle includes `Contents/Helpers/highball` and `highball-game-launcher`. HighHydra uses that CLI with the same Highball home and engine. A local debug build is not a notarized release of this fork; keep its update policy under your control while using custom engines.
+
+### Verification and limits
+
+Bloody Hell was checked through Highball Play for game identity, system fullscreen and macOS Game Mode. Geometry Dash was checked as a pinned EXE for its own AppKit/Core Audio identity and normal exit; GTA IV was installed and played through HighHydra in its own bottle. Native Steam integration was checked with Nodebuster and its existing progress.
+
+The shared native Steam bottle currently permits one Wine game at a time. Steam compatibility and Stop remain owned by Steam/NotProton. Native arm64 identity, exclusive Windows fullscreen, Cloud synchronization and long sessions across other titles are not established by these checks. Buckshot Roulette's Vulkan flicker and cold Windows Steam launch latency remain separate issues.
+
+Upstream project, engine and license notices remain below. This fork has not published a binary release.
+
+## Upstream downloads
 
 ### [Download Highball for Apple Silicon (.dmg)](https://github.com/gauthierpiarrette/highball/releases/latest/download/Highball.dmg)
 

@@ -7,6 +7,7 @@ let package = Package(
     products: [
         .library(name: "HighballKit", targets: ["HighballKit"]),
         .executable(name: "highball", targets: ["highball"]),
+        .executable(name: "highball-game-launcher", targets: ["highball-game-launcher"]),
         .executable(name: "HighballApp", targets: ["HighballApp"]),
     ],
     dependencies: [
@@ -15,6 +16,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "HighballKit", path: "Sources/HighballKit", swiftSettings: [.enableUpcomingFeature("StrictConcurrency")]),
+        .executableTarget(name: "highball-game-launcher", path: "Sources/highball-game-launcher"),
         .executableTarget(
             name: "highball",
             dependencies: ["HighballKit", .product(name: "ArgumentParser", package: "swift-argument-parser")],

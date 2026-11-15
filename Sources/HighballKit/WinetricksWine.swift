@@ -63,6 +63,7 @@ public enum WinetricksWine {
     /// and failed every verb that needs cabextract (db#941).
     public static func pathWithTools(_ path: String?) -> String? {
         let tools = [ProcessInfo.processInfo.environment["HIGHBALL_TOOLS"].map { URL(fileURLWithPath: $0) },
+                     HighballBundle.current?.appending(path: "Contents/Resources/tools", directoryHint: .isDirectory),
                      Bundle.main.resourceURL?.appending(path: "tools", directoryHint: .isDirectory)]
             .compactMap { $0 }.filter { FileManager.default.fileExists(atPath: $0.path) }
         guard !tools.isEmpty else { return path }

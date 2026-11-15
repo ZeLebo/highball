@@ -652,9 +652,13 @@ struct CoverArt: View {
     private var placeholder: some View {
         ZStack {
             LinearGradient(colors: [HB.card, HB.ground], startPoint: .top, endPoint: .bottom)
-            Text(String(item.title.prefix(1)))
-                .font(.system(size: 34, weight: .bold, design: .rounded))
-                .foregroundStyle(.quaternary)
+            if let icon = state.programIcon(for: item), let image = NSImage(contentsOf: icon) {
+                Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: 96, maxHeight: 96)
+            } else {
+                Text(String(item.title.prefix(1)))
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .foregroundStyle(.quaternary)
+            }
         }
     }
 }

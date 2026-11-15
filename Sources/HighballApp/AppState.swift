@@ -308,7 +308,7 @@ final class AppState {
                                           pinExists: { bottle, pin in
                                               // follows links, so a link to a file that is gone counts as missing
                                               FileManager.default.fileExists(atPath: pin.executableURL(driveC: bottle.driveC).path)
-                                          })
+                                          }, gameDB: gameDB)
         sortLibraryByDisplayTitle()
         if let deferred = deferredPlayLink { resolvePlayLink(deferred.request) }
         refreshMacFlags()
@@ -505,6 +505,17 @@ final class AppState {
         return true
     }
 
+    private func openNativeSteam(_ native: NativeSteam, action: String, appid: Int? = nil) {
+        guard Bundle(url: native.app)?.bundleIdentifier == MacSteam.bundleID else {
+            fail(HighballError.invalid("The Steam app linked to this environment is missing. Repair the NotProton integration."))
+            return
+        }
+        NSWorkspace.shared.open([native.url(action: action, appid: appid)], withApplicationAt: native.app,
+                                configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
+            if let error { Task { @MainActor in self?.fail(error) } }
+        }
+    }
+
     /// Starts the native build through Steam for Mac.
     func playOnMac(_ item: LibraryItem) {
         if item.source == .gog { gogPlayMac(item); return }
@@ -648,6 +659,10 @@ final class AppState {
         }
         guard let bottleName = item.bottleName,
               let found = bottles.first(where: { $0.name == bottleName }) else { return }
+        if found.settings.nativeSteam != nil, item.source == .steam {
+            launch(item, in: found)
+            return
+        }
         var bottle = found
         // A recipe whose engine needs a newer macOS than this Mac runs, on every revision the app ships (the arm64 line
         // needs macOS 26.5, the D3DMetal 4 revisions macOS 27): say so before any question or download. Until 0.10.21
@@ -945,6 +960,10 @@ final class AppState {
         guard item.source == .steam, let appid = item.steamAppID,
               let bottle = item.bottleName.flatMap({ name in bottles.first { $0.name == name } }) ?? defaultBottle,
               let engine = engine(for: bottle) else { return }
+        if let native = bottle.settings.nativeSteam {
+            openNativeSteam(native, action: "install", appid: appid)
+            return
+        }
         // An environment without Steam (one made by an older "New environment", which left Steam
         // out) gets Steam first, then the same button installs the game. It used to run a
         // steam.exe that was not there and blame an older Highball (2026-10-06).
@@ -1288,7 +1307,7 @@ final class AppState {
 
     private func publishInstallChanges(_ sources: Set<InstallSource>, changed: Bool = false) {
         var changed = changed
-        if sources.contains(.steam) { changed = readSteamInstalls() || changed }
+        if sources.contains(.steam) || sources.contains(.macSteam) { changed = readSteamInstalls() || changed }
         if sources.contains(.macSteam) {
             let mac = MacSteam.installedGames()
             if mac != macSteamGames { macSteamGames = mac; changed = true }
@@ -1383,6 +1402,7 @@ final class AppState {
                 dirs.append(root.deletingLastPathComponent().appending(path: "highball-db/db/games"))
             }
             gameDB = GameDB(directories: dirs)
+            rebuildLibrary()
         }
     }
 
@@ -1449,7 +1469,7 @@ final class AppState {
             // Bottles whose engine offers something the new default does not (the GPTK 4 line's
             // D3DMetal 4): they go to their own line's newest revision instead, after this loop.
             var leftBehind: [(Bottle, InstalledEngine)] = []
-            for var bottle in try bottleStore.list() where bottle.settings.engineID != fresh.id {
+            for var bottle in try bottleStore.list() where bottle.settings.nativeSteam == nil && bottle.settings.engineID != fresh.id {
                 guard let bottleEngine = installedNow.first(where: { $0.id == bottle.settings.engineID }) else {
                     await MainActor.run { self.appendLog("bottle '\(bottle.name)' stays on \(bottle.settings.engineID): that engine is not installed here, so this build cannot tell whether its Wine matches") }
                     continue
@@ -1524,6 +1544,7 @@ final class AppState {
     /// The source engine is resolved strictly: when its directory is gone, nothing is known
     /// about the Wine that built the prefix, so the prefix is refreshed.
     private func performMove(_ stale: Bottle, to target: InstalledEngine) async throws {
+        try stale.requireWineControl()
         guard var bottle = try? bottleStore.get(stale.name) else { throw HighballError.invalid("bottle '\(stale.name)' no longer exists") }
         guard bottle.settings.engineID != target.id else { return }
         await MainActor.run { self.engineSwitchStep = .stopPrograms }
@@ -1843,7 +1864,8 @@ final class AppState {
     /// then a crash alert proposing another graphics mode (highball#245). Now the row offers the
     /// installer again, which writes a fresh client over it and keeps the rest of the folder.
     func steamInstalled(in bottle: Bottle) -> Bool {
-        PEExportName.isWindowsExecutable(at: bottle.driveC.appending(path: "Program Files (x86)/Steam/steam.exe"))
+        if let native = bottle.settings.nativeSteam { return Bundle(url: native.app)?.bundleIdentifier == MacSteam.bundleID }
+        return PEExportName.isWindowsExecutable(at: bottle.driveC.appending(path: "Program Files (x86)/Steam/steam.exe"))
     }
 
     /// A game the row says needs D3DMetal, on an engine where it is not enabled yet: Play asks
@@ -2650,13 +2672,24 @@ final class AppState {
 
     /// The game's own icon as a PNG under covers/icons, read from its executable (the largest
     /// .exe in its folder, or a pin's own), or nil when there is none to read.
+    @ObservationIgnored private var programIconCache: [String: (file: URL, modified: Date, icon: URL?)] = [:]
     func programIcon(for item: LibraryItem) -> URL? {
-        guard let exe = programExecutable(for: item), let png = PEIcon.png(from: exe) else { return nil }
-        let dir = paths.home.appending(path: "covers/icons", directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let file = dir.appending(path: MacAppStub.bundleID(for: item.id) + ".png")
-        guard (try? png.write(to: file, options: .atomic)) != nil else { return nil }
-        return file
+        guard let exe = programExecutable(for: item) else { return nil }
+        let modified = (try? exe.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        if let cached = programIconCache[item.id], cached.file == exe, cached.modified == modified { return cached.icon }
+        let png = PEIcon.png(from: exe)
+        var result: URL?
+        if let png {
+            let dir = paths.home.appending(path: "covers/icons", directoryHint: .isDirectory)
+            let file = dir.appending(path: MacAppStub.bundleID(for: item.id) + ".png")
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try png.write(to: file, options: .atomic)
+                result = file
+            } catch { appendLog("Could not cache \(item.title)'s icon: \(error)") }
+        }
+        programIconCache[item.id] = (exe, modified, result)
+        return result
     }
 
     /// A Mac app for a launcher (Steam, Epic, …) that opens it, installing it first if needed
@@ -2698,6 +2731,11 @@ final class AppState {
     func uninstallConfirmed(deleteSaves: Bool = false) {
         guard let (item, route) = pendingUninstall else { return }
         pendingUninstall = nil
+        if let bottle = bottles.first(where: { $0.name == item.bottleName }),
+           let native = bottle.settings.nativeSteam, let appid = item.steamAppID {
+            openNativeSteam(native, action: "uninstall", appid: appid)
+            return
+        }
         guard let bottleName = item.bottleName, let bottle = bottles.first(where: { $0.name == bottleName }) else { return }
         // runBusy drops a second operation, so a removal confirmed while another one runs (the
         // ask opened just before it started) would do nothing at all: say so instead.
@@ -2874,7 +2912,7 @@ final class AppState {
         steamClientWatch = Task.detached(priority: .utility) { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                let bottles = await MainActor.run { [self] in self.bottles }
+                let bottles = await MainActor.run { [self] in self.bottles.filter { $0.settings.nativeSteam == nil } }
                 let prefixes = WineRunner.runningSteamPrefixes(in: bottles.map(\.url))
                 let running = Set(bottles.filter { prefixes.contains($0.url) }.map(\.name))
                 await MainActor.run { [self] in if self.steamClients != running { self.steamClients = running } }
@@ -2940,6 +2978,10 @@ final class AppState {
     /// Brings the bottle's Steam window forward (the running client is asked to show it; with
     /// none running this is a normal Steam start).
     func showSteam(in bottle: Bottle) {
+        if let native = bottle.settings.nativeSteam {
+            openNativeSteam(native, action: "open/games")
+            return
+        }
         let steam = bottle.driveC.appending(path: "Program Files (x86)/Steam/steam.exe")
         launch(pin: Pin(name: "Steam", path: Pin.storagePath(for: steam, driveC: bottle.driveC)), in: bottle)
     }
@@ -3344,6 +3386,10 @@ final class AppState {
         // The row and its Delete item stay on screen for the whole operation, so without this a
         // second click started a second delete and the loser reported "missing" for a delete that
         // was in fact succeeding.
+        if let bottle = bottles.first(where: { $0.name == name }), bottle.settings.nativeSteam != nil {
+            fail(HighballError.invalid("This environment contains the shared Steam saves. Disconnect NotProton before removing it."))
+            return
+        }
         guard !deletingBottles.contains(name) else { return }
         deletingBottles.insert(name)
         runBusy(String(format: L("Deleting the %@ environment"), name), showLogSheet: false,
@@ -3431,6 +3477,10 @@ final class AppState {
 
     /// Launch a Steam game by appid through the bottle's Steam client.
     func launchGame(_ game: SteamGame, in bottle: Bottle, renderer preferred: Renderer? = nil) {
+        if let native = bottle.settings.nativeSteam {
+            openNativeSteam(native, action: "run", appid: game.appid)
+            return
+        }
         guard let engine = engine(for: bottle) else { return }
         if let running = session(forAppID: game.appid) {
             fail(HighballError.failed("\(running.title) is already running."))
@@ -6004,6 +6054,7 @@ final class AppState {
     /// Whether `bottle` may move to `target` (EngineStore.sameArch). The bottle's engine is read
     /// from the installed list, and from the bundled manifests only when its folder is gone.
     func canMove(_ bottle: Bottle, to target: EngineManifest) -> Bool {
+        guard bottle.settings.nativeSteam == nil else { return false }
         let id = bottle.settings.engineID
         let arch = engines.first { $0.id == id }?.manifest.arch ?? Self.bundledManifests.first { $0.id == id }?.arch
         return EngineStore.sameArch(current: arch, target: target.arch)

@@ -256,7 +256,18 @@ struct GameDetailView: View {
                     .help(L("Game settings"))
                 }
             }
-            if item.installed, !blocked { willDoCard }
+            if item.installed, !blocked {
+                if let bottle, bottle.settings.nativeSteam != nil {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HB.eyebrow(L("Windows via Steam and NotProton"))
+                        Text(String(format: L("Uses the shared %@ environment. Compatibility settings come from Steam."), bottle.name))
+                            .font(.callout)
+                    }
+                    .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(HB.card))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(HB.cardStroke))
+                } else { willDoCard }
+            }
             libraryInfo
         }
     }
@@ -813,7 +824,7 @@ struct GameDetailView: View {
                     Button(L("Play on Mac")) { commitTypedArguments(); state.playOnMac(item) }.controlSize(.large)
                         .disabled(state.macPlayUnavailable(item))
                 } else {
-                    Text(!blocked ? L("Highball will ask how it went when you finish.")
+                    Text(!blocked ? (bottle?.settings.nativeSteam != nil ? L("Launches through Steam for Mac using NotProton.") : L("Highball will ask how it went when you finish."))
                          : entry?.status == "blocked-publisher" ? L("Its publisher stops it on macOS on purpose.")
                          : L("Its anti-cheat does not run on macOS."))
                         .font(.callout).foregroundStyle(.secondary)
@@ -967,6 +978,11 @@ struct GameDetailView: View {
             DisclosureGroup(isExpanded: $showAdvanced) {
                 VStack(alignment: .leading, spacing: 10) {
                     if let bottle {
+                        if bottle.settings.nativeSteam != nil {
+                            Text(L("This game uses the shared Steam environment. Change graphics, window mode and scaling in Steam → Properties → Compatibility. Manage launch options and stop the game in Steam."))
+                                .font(.callout).foregroundStyle(.secondary)
+                            Button(L("Open Steam")) { state.showSteam(in: bottle) }
+                        } else {
                         if entry?.nativeVulkan == true {
                             row(L("Graphics mode"), L("Does not apply: this game draws with Vulkan directly, not through any Direct3D layer."))
                         } else {
@@ -1181,6 +1197,7 @@ struct GameDetailView: View {
                                 }
                                 .controlSize(.small).disabled(state.busy)
                             }
+                        }
                         }
                     }
                 }

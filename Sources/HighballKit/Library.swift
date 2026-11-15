@@ -267,7 +267,8 @@ public enum LibraryIndex {
                              battleNetByBottle: [String: [BattleNetGame]] = [:],
                              plays: [String: LibraryStore.PlayRecord] = [:],
                              defaultBottle: String? = nil,
-                             pinExists: (Bottle, Pin) -> Bool = { _, _ in true }) -> [LibraryItem] {
+                             pinExists: (Bottle, Pin) -> Bool = { _, _ in true },
+                             gameDB: GameDB? = nil) -> [LibraryItem] {
         var items: [LibraryItem] = []
         let onMac = Dictionary(macInstalled.map { ($0.appid, $0) }, uniquingKeysWith: { a, _ in a })
         // Where a game with no other reason to live somewhere goes: the default environment first,
@@ -401,7 +402,7 @@ public enum LibraryIndex {
                 lastPlayed: [primary.game.lastPlayed, plays[id]?.lastPlayedAt].compactMap { $0 }.max()))
         }
 
-        // Custom pins (dropped exes, preinstalled games), no artwork. Installed when the program's
+        // Custom pins keep supplied artwork, then use an exact catalogue title match. Installed when the program's
         // file is there: one on a drive that is unplugged, or deleted since, is not (highball#269,
         // the Installed filter kept listing them). `pinExists` is the app's check of the disk;
         // without one every pin counts, so the index stays testable without a filesystem.
@@ -409,9 +410,12 @@ public enum LibraryIndex {
             for pin in bottle.settings.pins where !isLauncherPin(pin) {
                 let id = "pin:\(bottle.name):\(pin.id.uuidString)"
                 if coveredPins.contains(id) { continue }   // its GOG tile stands for it
+                let appid = gameDB?.entry(titled: pin.name)?.steam_appid
                 items.append(LibraryItem(
                     source: .pin, id: id, title: pin.name, bottleName: bottle.name,
                     installed: pinExists(bottle, pin), pinID: pin.id,
+                    artworkTall: pin.artworkTall ?? appid.flatMap { URL(string: "https://shared.steamstatic.com/store_item_assets/steam/apps/\($0)/library_600x900.jpg") },
+                    artworkWide: pin.artworkWide ?? appid.flatMap { URL(string: "https://shared.steamstatic.com/store_item_assets/steam/apps/\($0)/header.jpg") },
                     lastPlayed: plays[id]?.lastPlayedAt))
             }
         }

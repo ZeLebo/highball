@@ -39,6 +39,11 @@ public enum MacSteam {
 
     /// Games fully installed by Steam for Mac. Nothing when it isn't installed or signed in.
     public static func installedGames(root: URL = root) -> [SteamGame] {
+        let windows = Set(NativeSteam.windowsGames(root: root).map(\.appid))
+        return manifestGames(root: root).filter { $0.isReady && !$0.installedByWindowsSteam && !windows.contains($0.appid) }
+    }
+
+    static func manifestGames(root: URL) -> [SteamGame] {
         var seen = Set<Int>()
         return steamappsDirectories(root: root)
             .flatMap { dir in
@@ -49,7 +54,7 @@ public enum MacSteam {
             }
             // A manifest the Windows client wrote is that client's game, not a Mac install (a shared
             // library folder lists both).
-            .filter { $0.isReady && !$0.installedByWindowsSteam && $0.appid != 228980 && seen.insert($0.appid).inserted }
+            .filter { $0.appid != 228980 && seen.insert($0.appid).inserted }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 }

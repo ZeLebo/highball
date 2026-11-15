@@ -64,13 +64,19 @@ struct BottleView: View {
                         .help(L("Renderer, synchronization, Windows version…"))
                     Menu {
                         Button(L("Show the Windows drive")) { NSWorkspace.shared.open(bottle.driveC) }
+                        if bottle.settings.nativeSteam == nil {
                         Button(L("Uninstall Windows programs…")) { state.openUninstaller(in: bottle) }
                         Button(L("Test controllers…")) { state.openControllerTest(in: bottle) }
                         Button(L("Stop all processes")) { state.killBottle(bottle) }
+                        }
                     } label: { Label(L("More"), systemImage: "ellipsis.circle") }
                     Spacer()
                     if state.busy { ProgressView().controlSize(.small) }
                 }
+                if bottle.settings.nativeSteam != nil {
+                    Text(L("Windows games are installed by Steam for Mac and run through NotProton."))
+                    Button(L("Open Steam")) { state.showSteam(in: bottle) }
+                } else {
                 launchersSection
                 if !customPins.isEmpty { programsSection }
                 HStack(spacing: 6) {
@@ -78,6 +84,7 @@ struct BottleView: View {
                         Label(L("Run a Windows program…"), systemImage: "folder")
                     }.buttonStyle(.link)
                     Text(L("— or drop any .exe or .msi on this window")).font(.caption).foregroundStyle(.secondary)
+                }
                 }
             }
             .padding(.horizontal, 28)
@@ -359,6 +366,14 @@ struct EnvironmentSettingsPage: View {
                 }
             }
             .padding(.horizontal, 20).padding(.top, 16)
+            if bottle.settings.nativeSteam != nil {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(L("Shared Steam environment")).font(.headline)
+                    Text(L("Steam and NotProton manage this environment. Set global compatibility options in Steam settings, or override them in a game's Properties → Compatibility."))
+                    Button(L("Open Steam")) { state.showSteam(in: bottle) }
+                    Button(L("Show the Windows drive")) { NSWorkspace.shared.open(bottle.driveC) }
+                }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(EnvironmentSettingsSection.allCases, id: \.self) { section in
@@ -630,6 +645,7 @@ struct EnvironmentSettingsPage: View {
                 }
             }
             .formStyle(.grouped)
+            }
         }
         .navigationTitle(L("Environment settings"))
         .navigationBarBackButtonHidden(showsInlineBack)
